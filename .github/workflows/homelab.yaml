@@ -1,4 +1,4 @@
-# Keeps progress-notifications rebased on upstream main and runs the unit
+# Keeps the feature branch ($BRANCH) rebased on upstream main and runs the unit
 # tests. When upstream's versionName changes (an upstream release), or on a
 # manual run with "release", builds a signed fdroid APK as app ID
 # io.heckel.ntfy.ties (installs next to the official app), publishes it as a
@@ -28,7 +28,9 @@ concurrency:
   group: homelab
   cancel-in-progress: false
 env:
-  BRANCH: progress-notifications
+  # live-notifications = progress-notifications + live notifications;
+  # progress-notifications itself is kept for an upstream PR, not synced here.
+  BRANCH: live-notifications
   # Upstream's Room database version. The branch adds the next one; when
   # upstream moves, the branch's migration must be renumbered first.
   UPSTREAM_DB: "18"
