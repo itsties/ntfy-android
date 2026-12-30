@@ -6,6 +6,7 @@ import io.heckel.ntfy.db.Action
 import io.heckel.ntfy.db.Attachment
 import io.heckel.ntfy.db.Icon
 import io.heckel.ntfy.db.Notification
+import io.heckel.ntfy.db.Progress
 import io.heckel.ntfy.util.deriveNotificationId
 import io.heckel.ntfy.util.joinTags
 import io.heckel.ntfy.util.toPriority
@@ -71,6 +72,7 @@ class NotificationParser {
             icon = icon,
             actions = actions,
             attachment = attachment,
+            progress = toProgress(message.progress),
             notificationId = deriveNotificationId(baseUrl, topic, sequenceId),
             deleted = false,
             event = message.event
@@ -102,6 +104,17 @@ class NotificationParser {
                 error = null
             )
         }
+    }
+
+    /**
+     * Parse the progress JSON object, as passed in Firebase messages
+     */
+    fun parseProgress(s: String?): Progress? {
+        return toProgress(gson.fromJson(s, MessageProgress::class.java))
+    }
+
+    private fun toProgress(progress: MessageProgress?): Progress? {
+        return progress?.let { Progress.of(it.value, it.max, it.indeterminate) }
     }
 
     data class NotificationWithTopic(val topic: String, val notification: Notification)
