@@ -159,6 +159,7 @@ data class Notification(
     @Embedded(prefix = "icon_") val icon: Icon?,
     @ColumnInfo(name = "actions") val actions: List<Action>?,
     @Embedded(prefix = "attachment_") val attachment: Attachment?,
+    @Embedded(prefix = "progress_") val progress: Progress?, // Progress of an ongoing task, as set by the publisher
     @ColumnInfo(name = "deleted") val deleted: Boolean,
     @Ignore val event: String = ApiService.EVENT_MESSAGE, // In-memory event type (message, message_delete, message_clear)
 ) {
@@ -178,10 +179,11 @@ data class Notification(
         icon: Icon?,
         actions: List<Action>?,
         attachment: Attachment?,
+        progress: Progress?,
         deleted: Boolean
     ) : this(
         id, subscriptionId, timestamp, sequenceId, title, message, contentType, encoding,
-        notificationId, priority, tags, click, icon, actions, attachment, deleted, event = ApiService.EVENT_MESSAGE
+        notificationId, priority, tags, click, icon, actions, attachment, progress, deleted, event = ApiService.EVENT_MESSAGE
     )
 }
 
@@ -208,6 +210,40 @@ const val ATTACHMENT_PROGRESS_INDETERMINATE = -2
 const val ATTACHMENT_PROGRESS_FAILED = -3
 const val ATTACHMENT_PROGRESS_DELETED = -4
 const val ATTACHMENT_PROGRESS_DONE = 100
+
+/**
+ * Progress of an ongoing task as set by the publisher, e.g. 45 of 100 (percent), or step 2 of 4.
+ * This is unrelated to the attachment download progress, see [Attachment.progress].
+ */
+@Entity
+data class Progress(
+    @ColumnInfo(name = "value") val value: Int,
+    @ColumnInfo(name = "max") val max: Int, // Always > 0, unless indeterminate
+    @ColumnInfo(name = "indeterminate") val indeterminate: Boolean, // Ongoing, but unknown how far along
+) {
+    /** Returns false if the task is complete; there is no progress to show then */
+    fun isOngoing(): Boolean = indeterminate || value < max
+
+    /** Returns true if this should be shown as individual steps, as opposed to a continuous bar */
+    fun isSteps(): Boolean = !indeterminate && max <= PROGRESS_STEPS_MAX
+
+    fun percent(): Int = if (indeterminate) 0 else (value * 100L / max).toInt()
+
+    companion object {
+        /** Returns the progress, or null if the values make no sense (the server should never send those) */
+        fun of(value: Int?, max: Int?, indeterminate: Boolean?): Progress? {
+            if (indeterminate == true) {
+                return Progress(value = 0, max = 0, indeterminate = true)
+            }
+            if (value == null || max == null || max <= 0 || value !in 0..max) {
+                return null
+            }
+            return Progress(value, max, indeterminate = false)
+        }
+    }
+}
+
+const val PROGRESS_STEPS_MAX = 20 // More steps than this are too narrow to tell apart
 
 @Entity
 data class Icon(
@@ -299,7 +335,7 @@ data class LogEntry(
 }
 
 @androidx.room.Database(
-    version = 18,
+    version = 19,
     entities = [
         Subscription::class,
         Notification::class,
@@ -345,6 +381,7 @@ abstract class Database : RoomDatabase() {
                     .addMigrations(MIGRATION_15_16)
                     .addMigrations(MIGRATION_16_17)
                     .addMigrations(MIGRATION_17_18)
+                    .addMigrations(MIGRATION_18_19)
                     .fallbackToDestructiveMigration(true)
                     .build()
                 this.instance = instance
@@ -483,6 +520,14 @@ abstract class Database : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE Notification ADD COLUMN sequenceId TEXT NOT NULL DEFAULT ''")
                 db.execSQL("UPDATE Notification SET sequenceId = id WHERE sequenceId = ''")
+            }
+        }
+
+        private val MIGRATION_18_19 = object : Migration(18, 19) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE Notification ADD COLUMN progress_value INTEGER")
+                db.execSQL("ALTER TABLE Notification ADD COLUMN progress_max INTEGER")
+                db.execSQL("ALTER TABLE Notification ADD COLUMN progress_indeterminate INTEGER")
             }
         }
     }

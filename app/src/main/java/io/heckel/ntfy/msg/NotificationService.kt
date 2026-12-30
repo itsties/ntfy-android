@@ -9,6 +9,7 @@ import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.RingtoneManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
@@ -203,11 +204,19 @@ class NotificationService(val context: Context) {
     }
 
     private fun maybeSetProgress(builder: NotificationCompat.Builder, notification: Notification) {
-        val progress = notification.attachment?.progress
-        if (progress in 0..99) {
-            builder.setProgress(100, progress!!, false)
-        } else {
+        val downloadProgress = notification.attachment?.progress
+        val progress = notification.progress
+        if (downloadProgress in 0..99) {
+            builder.setProgress(100, downloadProgress!!, false)
+        } else if (progress == null || !progress.isOngoing()) {
             builder.setProgress(0, 0, false) // Remove progress bar
+        } else if (progress.isSteps() && notification.attachment == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            // Replaces the big text style, which cannot show steps. Older versions show a regular progress bar instead.
+            builder.setStyle(NotificationCompat.ProgressStyle()
+                .setProgressSegments(List(progress.max) { NotificationCompat.ProgressStyle.Segment(1) })
+                .setProgress(progress.value))
+        } else {
+            builder.setProgress(progress.max, progress.value, progress.indeterminate)
         }
     }
 

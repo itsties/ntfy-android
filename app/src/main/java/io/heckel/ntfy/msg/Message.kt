@@ -22,6 +22,7 @@ data class Message(
     @SerializedName("content_type") val contentType: String?,
     val encoding: String?,
     val attachment: MessageAttachment?,
+    val progress: MessageProgress?,
 )
 
 @Keep
@@ -31,6 +32,13 @@ data class MessageAttachment(
     val size: Long?,
     val expires: Long?,
     val url: String,
+)
+
+@Keep
+data class MessageProgress(
+    val value: Int?,
+    val max: Int?,
+    val indeterminate: Boolean?,
 )
 
 @Keep

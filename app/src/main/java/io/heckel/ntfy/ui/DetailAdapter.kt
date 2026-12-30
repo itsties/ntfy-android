@@ -105,6 +105,9 @@ class DetailAdapter(private val activity: Activity, private val lifecycleScope: 
         private val iconView: ImageView = itemView.findViewById(R.id.detail_item_icon)
         private val newDotImageView: View = itemView.findViewById(R.id.detail_item_new_dot)
         private val tagsView: TextView = itemView.findViewById(R.id.detail_item_tags_text)
+        private val progressView: View = itemView.findViewById(R.id.detail_item_progress)
+        private val progressBarView: ProgressBar = itemView.findViewById(R.id.detail_item_progress_bar)
+        private val progressTextView: TextView = itemView.findViewById(R.id.detail_item_progress_text)
         private val menuButton: ImageButton = itemView.findViewById(R.id.detail_item_menu_button)
         private val attachmentImageView: ImageView = itemView.findViewById(R.id.detail_item_attachment_image)
         private val attachmentBoxView: View = itemView.findViewById(R.id.detail_item_attachment_file_box)
@@ -164,6 +167,7 @@ class DetailAdapter(private val activity: Activity, private val lifecycleScope: 
             val attachmentFileStat = maybeFileStat(context, attachment?.contentUri)
             val iconFileStat = maybeFileStat(context, notification.icon?.contentUri)
             renderPriority(context, notification)
+            maybeRenderProgress(context, notification)
             resetCardButtons()
             maybeRenderMenu(context, notification, attachmentFileStat)
             maybeRenderAttachment(context, notification, attachmentFileStat)
@@ -199,6 +203,28 @@ class DetailAdapter(private val activity: Activity, private val lifecycleScope: 
                     priorityImageView.visibility = View.VISIBLE
                     priorityImageView.setImageDrawable(ContextCompat.getDrawable(context, R.drawable.ic_priority_5_24dp))
                 }
+            }
+        }
+
+        private fun maybeRenderProgress(context: Context, notification: Notification) {
+            val progress = notification.progress
+            if (progress == null || !progress.isOngoing()) {
+                progressView.visibility = View.GONE
+                return
+            }
+            progressView.visibility = View.VISIBLE
+            progressBarView.isIndeterminate = progress.indeterminate
+            if (progress.indeterminate) {
+                progressTextView.visibility = View.GONE
+                return
+            }
+            progressBarView.max = progress.max
+            progressBarView.progress = progress.value
+            progressTextView.visibility = View.VISIBLE
+            progressTextView.text = if (progress.isSteps()) {
+                context.getString(R.string.detail_item_progress_steps, progress.value, progress.max)
+            } else {
+                context.getString(R.string.detail_item_progress_percent, progress.percent())
             }
         }
 

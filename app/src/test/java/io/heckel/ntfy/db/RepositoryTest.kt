@@ -143,7 +143,7 @@ class RepositoryTest {
             )
         }
 
-        fun newNotification(id: String, subscriptionId: Long, timestamp: Long = 1000, event: String = ApiService.EVENT_MESSAGE): Notification {
+        fun newNotification(id: String, subscriptionId: Long, timestamp: Long = 1000, event: String = ApiService.EVENT_MESSAGE, progress: Progress? = null): Notification {
             return Notification(
                 id = id,
                 subscriptionId = subscriptionId,
@@ -160,6 +160,7 @@ class RepositoryTest {
                 icon = null,
                 actions = null,
                 attachment = null,
+                progress = progress,
                 deleted = false,
                 event = event
             )
