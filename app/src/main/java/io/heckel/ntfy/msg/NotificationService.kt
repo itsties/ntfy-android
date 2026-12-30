@@ -114,6 +114,7 @@ class NotificationService(val context: Context) {
         maybeSetDeleteIntent(builder, notification, insistent)
         maybeSetSound(builder, insistent, update)
         maybeSetProgress(builder, notification)
+        maybeSetMetrics(builder, notification)
         maybeSetCountdownAndStatus(builder, notification)
         maybeSetLive(builder, notification)
         maybeAddOpenAction(builder, notification)
@@ -244,6 +245,23 @@ class NotificationService(val context: Context) {
         }
     }
 
+    /**
+     * Shows metrics on Android 17+. This replaces the message and the progress, since a notification can only have one
+     * style. Older versions show those instead of the metrics.
+     */
+    private fun maybeSetMetrics(builder: NotificationCompat.Builder, notification: Notification) {
+        val metrics = notification.metrics
+        if (metrics.isNullOrEmpty() || notification.attachment != null || Build.VERSION.SDK_INT < Build.VERSION_CODES.CINNAMON_BUN) {
+            return
+        }
+        val style = NotificationCompat.MetricStyle()
+        metrics.forEach { metric ->
+            val value = NotificationCompat.Metric.FixedText(metric.value, metric.unit?.ifEmpty { null })
+            style.addMetric(NotificationCompat.Metric(value, metric.label))
+        }
+        builder.setStyle(style)
+    }
+
     private fun maybeSetCountdownAndStatus(builder: NotificationCompat.Builder, notification: Notification) {
         if (notification.isCountingDown()) {
             builder
@@ -274,6 +292,8 @@ class NotificationService(val context: Context) {
         val progress = notification.progress
         if (notification.status != "") {
             builder.setShortCriticalText(notification.status)
+        } else if (!notification.metrics.isNullOrEmpty()) {
+            builder.setShortCriticalText(notification.metrics.first().valueWithUnit())
         } else if (notification.isCountingDown(now) || progress == null || progress.indeterminate) {
             return // The status bar chip shows the countdown, or just the icon
         } else if (progress.isSteps()) {

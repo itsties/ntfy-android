@@ -1,6 +1,7 @@
 package io.heckel.ntfy.db
 
 import android.content.Context
+import androidx.annotation.Keep
 import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Embedded
@@ -164,6 +165,7 @@ data class Notification(
     @ColumnInfo(name = "liveUntil") val liveUntil: Long, // Unix timestamp until which this is a live notification, 0 if not live
     @ColumnInfo(name = "countdown") val countdown: Long, // Unix timestamp to count down to, 0 if not set
     @ColumnInfo(name = "status") val status: String, // Very short text for the status bar chip, "" if not set
+    @ColumnInfo(name = "metrics") val metrics: List<Metric>?, // Labelled values, e.g. temperatures
     @ColumnInfo(name = "deleted") val deleted: Boolean,
     @Ignore val event: String = ApiService.EVENT_MESSAGE, // In-memory event type (message, message_delete, message_clear)
 ) {
@@ -187,10 +189,11 @@ data class Notification(
         liveUntil: Long,
         countdown: Long,
         status: String,
+        metrics: List<Metric>?,
         deleted: Boolean
     ) : this(
         id, subscriptionId, timestamp, sequenceId, title, message, contentType, encoding,
-        notificationId, priority, tags, click, icon, actions, attachment, progress, liveUntil, countdown, status, deleted, event = ApiService.EVENT_MESSAGE
+        notificationId, priority, tags, click, icon, actions, attachment, progress, liveUntil, countdown, status, metrics, deleted, event = ApiService.EVENT_MESSAGE
     )
 }
 
@@ -260,6 +263,17 @@ data class Progress(
     }
 }
 
+/** Labelled value that is shown in a notification, e.g. a temperature. This is stored as JSON. */
+@Keep
+data class Metric(
+    val label: String,
+    val value: String,
+    val unit: String?,
+) {
+    fun valueWithUnit(): String = if (unit.isNullOrEmpty()) value else "$value\u00a0$unit"
+}
+
+const val METRICS_MAX = 3 // This is all that Android shows
 const val PROGRESS_STEPS_MAX = 20 // More steps than this are too narrow to tell apart
 
 @Entity
@@ -307,6 +321,17 @@ class Converters {
     fun fromActionList(list: List<Action>?): String {
         return gson.toJson(list)
     }
+
+    @TypeConverter
+    fun toMetricList(value: String?): List<Metric>? {
+        val listType: Type = object : TypeToken<List<Metric>?>() {}.type
+        return gson.fromJson(value, listType)
+    }
+
+    @TypeConverter
+    fun fromMetricList(list: List<Metric>?): String? {
+        return list?.let { gson.toJson(it) }
+    }
 }
 
 @Entity
@@ -352,7 +377,7 @@ data class LogEntry(
 }
 
 @androidx.room.Database(
-    version = 20,
+    version = 21,
     entities = [
         Subscription::class,
         Notification::class,
@@ -400,6 +425,7 @@ abstract class Database : RoomDatabase() {
                     .addMigrations(MIGRATION_17_18)
                     .addMigrations(MIGRATION_18_19)
                     .addMigrations(MIGRATION_19_20)
+                    .addMigrations(MIGRATION_20_21)
                     .fallbackToDestructiveMigration(true)
                     .build()
                 this.instance = instance
@@ -554,6 +580,12 @@ abstract class Database : RoomDatabase() {
                 db.execSQL("ALTER TABLE Notification ADD COLUMN liveUntil INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE Notification ADD COLUMN countdown INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE Notification ADD COLUMN status TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        private val MIGRATION_20_21 = object : Migration(20, 21) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE Notification ADD COLUMN metrics TEXT")
             }
         }
     }

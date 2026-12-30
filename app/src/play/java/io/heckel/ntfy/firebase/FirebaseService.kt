@@ -232,6 +232,7 @@ class FirebaseService : FirebaseMessagingService() {
                 liveUntil = data["live_until"]?.toLongOrNull() ?: 0,
                 countdown = data["countdown"]?.toLongOrNull() ?: 0,
                 status = data["status"] ?: "",
+                metrics = parser.parseMetrics(data["metrics"]),
                 notificationId = deriveNotificationId(baseUrl, topic, actualSequenceId),
                 deleted = false,
                 event = ApiService.EVENT_MESSAGE
