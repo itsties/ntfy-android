@@ -200,6 +200,7 @@ class Backuper(val context: Context) {
                     icon = icon,
                     actions = actions,
                     attachment = attachment,
+                    progress = n.progress?.let { io.heckel.ntfy.db.Progress.of(it.value, it.max, it.indeterminate) },
                     deleted = n.deleted
                 ))
             } catch (e: Exception) {
@@ -358,6 +359,7 @@ class Backuper(val context: Context) {
                 icon = icon,
                 actions = actions,
                 attachment = attachment,
+                progress = n.progress?.let { Progress(it.value, it.max, it.indeterminate) },
                 deleted = n.deleted
             )
         }
@@ -457,7 +459,14 @@ data class Notification(
     val icon: Icon?,
     val actions: List<Action>?,
     val attachment: Attachment?,
+    val progress: Progress? = null, // Not in older backups
     val deleted: Boolean
+)
+
+data class Progress(
+    val value: Int,
+    val max: Int,
+    val indeterminate: Boolean
 )
 
 data class Action(

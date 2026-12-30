@@ -170,6 +170,7 @@ class FirebaseService : FirebaseMessagingService() {
         val attachmentSize = data["attachment_size"]?.toLongOrNull()?.nullIfZero()
         val attachmentExpires = data["attachment_expires"]?.toLongOrNull()?.nullIfZero()
         val attachmentUrl = data["attachment_url"]
+        val progress = data["progress"] // JSON object as string
         val sequenceId = data["sequence_id"]
         val truncated = (data["truncated"] ?: "") == "1"
         if (id == null || topic == null || message == null || timestamp == null) {
@@ -227,6 +228,7 @@ class FirebaseService : FirebaseMessagingService() {
                 icon = icon,
                 actions = parser.parseActions(actions),
                 attachment = attachment,
+                progress = parser.parseProgress(progress),
                 notificationId = deriveNotificationId(baseUrl, topic, actualSequenceId),
                 deleted = false,
                 event = ApiService.EVENT_MESSAGE
