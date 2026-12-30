@@ -1,0 +1,144 @@
+# Keeps progress-notifications rebased on upstream main and runs the unit
+# tests. When upstream's versionName changes (an upstream release), or on a
+# manual run with "release", builds a signed fdroid APK as app ID
+# io.heckel.ntfy.ties (installs next to the official app), publishes it as a
+# GitHub release and sends a notification. Lives on the default branch
+# (homelab) because schedules only run from there.
+#
+# Secrets: SYNC_TOKEN (fine-grained PAT, contents + workflows write),
+# KEYSTORE_B64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD, NTFY_URL
+# (topic URL), NTFY_TOKEN.
+name: homelab
+on:
+  schedule:
+    - cron: "47 3 * * *"
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Build and publish a release even if upstream's version has not changed
+        type: boolean
+        default: false
+permissions:
+  contents: write
+concurrency:
+  group: homelab
+  cancel-in-progress: false
+env:
+  BRANCH: progress-notifications
+  # Upstream's Room database version. The branch adds the next one; when
+  # upstream moves, the branch's migration must be renumbered first.
+  UPSTREAM_DB: "18"
+  APP_ID: io.heckel.ntfy.ties
+  APP_NAME: ntfy (ties)
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.BRANCH }}
+          fetch-depth: 0
+          token: ${{ secrets.SYNC_TOKEN }}
+      - name: Rebase onto upstream main
+        id: rebase
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/binwiederhier/ntfy-android.git
+          git fetch --quiet upstream main
+          db=$(git show upstream/main:app/src/main/java/io/heckel/ntfy/db/Database.kt | grep -oE '^\s*version = [0-9]+' | grep -oE '[0-9]+')
+          if [ "$db" != "$UPSTREAM_DB" ]; then
+            echo "::error::upstream's Room database is now version $db (expected $UPSTREAM_DB): renumber the branch's migration, then update UPSTREAM_DB"
+            exit 1
+          fi
+          echo "old=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          if git merge-base --is-ancestor upstream/main HEAD; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          elif git rebase upstream/main; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            git rebase --abort
+            echo "::error::rebase onto upstream main conflicts"
+            exit 1
+          fi
+      - name: Decide on a release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name=$(grep -oE 'versionName "[^"]+"' app/build.gradle | cut -d'"' -f2)
+          code=$(grep -oE 'versionCode [0-9]+' app/build.gradle | grep -oE '[0-9]+')
+          n=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq "[.[] | select(.tagName | startswith(\"v$name-ties.\"))] | length")
+          if [ "$n" = "0" ] || [ "${{ inputs.release }}" = "true" ]; then
+            n=$((n + 1))
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "name=$name-ties.$n" >> "$GITHUB_OUTPUT"
+          echo "code=$((code * 100 + n))" >> "$GITHUB_OUTPUT"
+          echo "upstream=$name" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: steps.rebase.outputs.changed == 'true' || steps.release.outputs.build == 'true'
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        if: steps.rebase.outputs.changed == 'true' || steps.release.outputs.build == 'true'
+      - name: SDK
+        if: steps.rebase.outputs.changed == 'true' || steps.release.outputs.build == 'true'
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0" >/dev/null
+      - name: Unit tests
+        if: steps.rebase.outputs.changed == 'true' || steps.release.outputs.build == 'true'
+        run: ./gradlew --no-daemon testFdroidDebugUnitTest
+      - name: Push
+        if: steps.rebase.outputs.changed == 'true'
+        run: git push --force-with-lease="$BRANCH:${{ steps.rebase.outputs.old }}" origin "HEAD:$BRANCH"
+      - name: Build signed APK
+        if: steps.release.outputs.build == 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          sed -i -E "s/applicationId \"io\.heckel\.ntfy\"/applicationId \"$APP_ID\"/; \
+            s/versionCode [0-9]+/versionCode ${{ steps.release.outputs.code }}/; \
+            s/versionName \"[^\"]+\"/versionName \"${{ steps.release.outputs.name }}\"/" app/build.gradle
+          sed -i "s|<string name=\"app_name\" translatable=\"false\">ntfy</string>|<string name=\"app_name\" translatable=\"false\">$APP_NAME</string>|" app/src/main/res/values/values.xml
+          grep -q "applicationId \"$APP_ID\"" app/build.gradle
+          mkdir -p .signing
+          echo "$KEYSTORE_B64" | base64 -d > .signing/release.jks
+          printf 'storeFile=.signing/release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+            "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > .signing/keystore.properties
+          ./gradlew --no-daemon assembleFdroidRelease
+          rm -f .signing/release.jks .signing/keystore.properties
+          cp app/build/outputs/apk/fdroid/release/app-fdroid-release.apk "ntfy-${{ steps.release.outputs.name }}.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "ntfy-${{ steps.release.outputs.name }}.apk" | grep -i 'SHA-256'
+      - name: Publish release
+        if: steps.release.outputs.build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ steps.release.outputs.name }}
+        run: |
+          gh release create "v$NAME" "ntfy-$NAME.apk" --repo "$GITHUB_REPOSITORY" --target "$(git rev-parse HEAD)" \
+            --title "ntfy (ties) $NAME" \
+            --notes "Upstream ntfy-android ${{ steps.release.outputs.upstream }} plus $BRANCH ($(git rev-parse --short HEAD)), fdroid flavor, app ID $APP_ID."
+      - name: Notify release
+        if: steps.release.outputs.build == 'true'
+        env:
+          NTFY_URL: ${{ secrets.NTFY_URL }}
+          NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
+          URL: ${{ github.server_url }}/${{ github.repository }}/releases/tag/v${{ steps.release.outputs.name }}
+        run: |
+          curl -sf -H "Authorization: Bearer $NTFY_TOKEN" -H "Title: ntfy Android ${{ steps.release.outputs.name }}" \
+            -H "Tags: package" -H "Click: $URL" -d "New signed APK of your fork. Tap to download." "$NTFY_URL" >/dev/null
+      - name: Notify failure
+        if: failure()
+        env:
+          NTFY_URL: ${{ secrets.NTFY_URL }}
+          NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          curl -sf -H "Authorization: Bearer $NTFY_TOKEN" -H "Title: ntfy Android fork: sync or release failed" \
+            -H "Tags: warning" -H "Click: $RUN" -d "$RUN" "$NTFY_URL" >/dev/null
