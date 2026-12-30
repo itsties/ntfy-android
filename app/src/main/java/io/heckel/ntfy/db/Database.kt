@@ -160,6 +160,9 @@ data class Notification(
     @ColumnInfo(name = "actions") val actions: List<Action>?,
     @Embedded(prefix = "attachment_") val attachment: Attachment?,
     @Embedded(prefix = "progress_") val progress: Progress?, // Progress of an ongoing task, as set by the publisher
+    @ColumnInfo(name = "liveUntil") val liveUntil: Long, // Unix timestamp until which this is a live notification, 0 if not live
+    @ColumnInfo(name = "countdown") val countdown: Long, // Unix timestamp to count down to, 0 if not set
+    @ColumnInfo(name = "status") val status: String, // Very short text for the status bar chip, "" if not set
     @ColumnInfo(name = "deleted") val deleted: Boolean,
     @Ignore val event: String = ApiService.EVENT_MESSAGE, // In-memory event type (message, message_delete, message_clear)
 ) {
@@ -180,11 +183,24 @@ data class Notification(
         actions: List<Action>?,
         attachment: Attachment?,
         progress: Progress?,
+        liveUntil: Long,
+        countdown: Long,
+        status: String,
         deleted: Boolean
     ) : this(
         id, subscriptionId, timestamp, sequenceId, title, message, contentType, encoding,
-        notificationId, priority, tags, click, icon, actions, attachment, progress, deleted, event = ApiService.EVENT_MESSAGE
+        notificationId, priority, tags, click, icon, actions, attachment, progress, liveUntil, countdown, status, deleted, event = ApiService.EVENT_MESSAGE
     )
+}
+
+/** Returns true if this should be pinned as a live notification; it no longer is if it is outdated, or the task is complete */
+fun Notification.isLive(nowMillis: Long = System.currentTimeMillis()): Boolean {
+    return liveUntil * 1000 > nowMillis && progress?.isOngoing() != false
+}
+
+/** Returns true if there is a countdown, and it has not run out */
+fun Notification.isCountingDown(nowMillis: Long = System.currentTimeMillis()): Boolean {
+    return countdown * 1000 > nowMillis
 }
 
 fun Notification.isMarkdown(): Boolean {
@@ -335,7 +351,7 @@ data class LogEntry(
 }
 
 @androidx.room.Database(
-    version = 19,
+    version = 20,
     entities = [
         Subscription::class,
         Notification::class,
@@ -382,6 +398,7 @@ abstract class Database : RoomDatabase() {
                     .addMigrations(MIGRATION_16_17)
                     .addMigrations(MIGRATION_17_18)
                     .addMigrations(MIGRATION_18_19)
+                    .addMigrations(MIGRATION_19_20)
                     .fallbackToDestructiveMigration(true)
                     .build()
                 this.instance = instance
@@ -528,6 +545,14 @@ abstract class Database : RoomDatabase() {
                 db.execSQL("ALTER TABLE Notification ADD COLUMN progress_value INTEGER")
                 db.execSQL("ALTER TABLE Notification ADD COLUMN progress_max INTEGER")
                 db.execSQL("ALTER TABLE Notification ADD COLUMN progress_indeterminate INTEGER")
+            }
+        }
+
+        private val MIGRATION_19_20 = object : Migration(19, 20) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE Notification ADD COLUMN liveUntil INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE Notification ADD COLUMN countdown INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE Notification ADD COLUMN status TEXT NOT NULL DEFAULT ''")
             }
         }
     }

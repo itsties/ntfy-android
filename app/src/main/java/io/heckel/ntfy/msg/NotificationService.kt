@@ -31,6 +31,12 @@ class NotificationService(val context: Context) {
     private val appBaseUrl = context.getString(R.string.app_base_url)
 
     fun display(subscription: Subscription, notification: Notification) {
+        if (notification.isLive() && repository.isLiveNotificationDismissed(notification.notificationId)) {
+            Log.d(TAG, "Not displaying live notification ${notification.id}, it was swiped away earlier")
+            repository.setLiveNotificationDismissed(notification.notificationId, notification.liveUntil) // Extend
+            return
+        }
+        repository.clearLiveNotificationDismissed(notification.notificationId)
         Log.d(TAG, "Displaying notification $notification")
         displayInternal(subscription, notification)
     }
@@ -46,6 +52,7 @@ class NotificationService(val context: Context) {
     fun cancel(notification: Notification) {
         if (notification.notificationId != 0) {
             Log.d(TAG, "Cancelling notification ${notification.id}: ${decodeMessage(notification)}")
+            repository.clearLiveNotificationDismissed(notification.notificationId)
             notificationManager.cancel(notification.notificationId)
             maybeStopInsistentSound()
         }
@@ -54,6 +61,7 @@ class NotificationService(val context: Context) {
     fun cancel(notificationId: Int) {
         if (notificationId != 0) {
             Log.d(TAG, "Cancelling notification $notificationId")
+            repository.clearLiveNotificationDismissed(notificationId)
             notificationManager.cancel(notificationId)
             maybeStopInsistentSound()
         }
@@ -99,13 +107,15 @@ class NotificationService(val context: Context) {
             .setContentTitle(title)
             .setWhen(notification.timestamp * 1000) // Set timestamp (convert seconds to millis)
             .setShowWhen(true)
-            .setOnlyAlertOnce(true) // Do not vibrate or play sound if already showing (updates!)
+            .setOnlyAlertOnce(!endsLiveNotification(notification)) // Do not vibrate or play sound if already showing (updates!)
             .setAutoCancel(true) // Cancel when notification is clicked
         setStyleAndText(builder, subscription, notification) // Preview picture or big text style
         setClickAction(builder, subscription, notification)
-        maybeSetDeleteIntent(builder, insistent)
+        maybeSetDeleteIntent(builder, notification, insistent)
         maybeSetSound(builder, insistent, update)
         maybeSetProgress(builder, notification)
+        maybeSetCountdownAndStatus(builder, notification)
+        maybeSetLive(builder, notification)
         maybeAddOpenAction(builder, notification)
         maybeAddBrowseAction(builder, notification)
         maybeAddDownloadAction(builder, notification)
@@ -119,11 +129,25 @@ class NotificationService(val context: Context) {
         notificationManager.notify(notification.notificationId, builder.build())
     }
 
-    private fun maybeSetDeleteIntent(builder: NotificationCompat.Builder, insistent: Boolean) {
-        if (!insistent) {
+    /** Returns true if this replaces a live notification that is showing, and is not live itself, i.e. if the task is done */
+    private fun endsLiveNotification(notification: Notification): Boolean {
+        if (notification.isLive()) {
+            return false
+        }
+        val active = notificationManager.activeNotifications.find { it.id == notification.notificationId }
+        return active?.isOngoing == true
+    }
+
+    private fun maybeSetDeleteIntent(builder: NotificationCompat.Builder, notification: Notification, insistent: Boolean) {
+        val live = notification.isLive()
+        if (!insistent && !live) {
             return
         }
         val intent = Intent(context, DeleteBroadcastReceiver::class.java)
+        if (live) {
+            intent.putExtra(DELETE_EXTRA_LIVE_NOTIFICATION_ID, notification.notificationId)
+            intent.putExtra(DELETE_EXTRA_LIVE_UNTIL, notification.liveUntil)
+        }
         val pendingIntent = PendingIntent.getBroadcast(context, Random().nextInt(), intent, PendingIntent.FLAG_IMMUTABLE)
         builder.setDeleteIntent(pendingIntent)
     }
@@ -217,6 +241,45 @@ class NotificationService(val context: Context) {
                 .setProgress(progress.value))
         } else {
             builder.setProgress(progress.max, progress.value, progress.indeterminate)
+        }
+    }
+
+    private fun maybeSetCountdownAndStatus(builder: NotificationCompat.Builder, notification: Notification) {
+        if (notification.isCountingDown()) {
+            builder
+                .setWhen(notification.countdown * 1000)
+                .setUsesChronometer(true)
+                .setChronometerCountDown(true)
+        }
+        if (notification.status != "") {
+            builder.setSubText(notification.status)
+        }
+    }
+
+    /**
+     * Pins the notification until it is updated or outdated. On Android 16+, it is also promoted to a "Live Update",
+     * see https://developer.android.com/develop/ui/views/notifications/live-update. The system decides if it actually is,
+     * e.g. it is not if there is a picture, or if the user turned it off.
+     */
+    private fun maybeSetLive(builder: NotificationCompat.Builder, notification: Notification) {
+        val now = System.currentTimeMillis()
+        if (!notification.isLive(now)) {
+            return
+        }
+        builder
+            .setOngoing(true)
+            .setAutoCancel(false) // Keep it when it is clicked
+            .setTimeoutAfter(notification.liveUntil * 1000 - now)
+            .setRequestPromotedOngoing(true)
+        val progress = notification.progress
+        if (notification.status != "") {
+            builder.setShortCriticalText(notification.status)
+        } else if (notification.isCountingDown(now) || progress == null || progress.indeterminate) {
+            return // The status bar chip shows the countdown, or just the icon
+        } else if (progress.isSteps()) {
+            builder.setShortCriticalText(context.getString(R.string.detail_item_progress_steps, progress.value, progress.max))
+        } else {
+            builder.setShortCriticalText(context.getString(R.string.detail_item_progress_percent, progress.percent()))
         }
     }
 
@@ -363,6 +426,13 @@ class NotificationService(val context: Context) {
      */
     class DeleteBroadcastReceiver : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            // Remember that a live notification was swiped away, so that updates do not bring it back. This is also
+            // called when it times out; it may come back then.
+            val notificationId = intent.getIntExtra(DELETE_EXTRA_LIVE_NOTIFICATION_ID, 0)
+            val liveUntil = intent.getLongExtra(DELETE_EXTRA_LIVE_UNTIL, 0)
+            if (notificationId != 0 && liveUntil * 1000 > System.currentTimeMillis() + DELETE_LIVE_TIMEOUT_TOLERANCE_MILLIS) {
+                Repository.getInstance(context).setLiveNotificationDismissed(notificationId, liveUntil)
+            }
             try {
                 Log.d(TAG, "Media player: Stopping insistent ring (on delete)")
                 val mediaPlayer = Repository.getInstance(context).mediaPlayer
@@ -558,6 +628,10 @@ class NotificationService(val context: Context) {
         const val BROADCAST_TYPE_DOWNLOAD_START = "io.heckel.ntfy.DOWNLOAD_ACTION_START"
         const val BROADCAST_TYPE_DOWNLOAD_CANCEL = "io.heckel.ntfy.DOWNLOAD_ACTION_CANCEL"
         const val BROADCAST_TYPE_USER_ACTION = "io.heckel.ntfy.USER_ACTION_RUN"
+
+        private const val DELETE_EXTRA_LIVE_NOTIFICATION_ID = "liveNotificationId"
+        private const val DELETE_EXTRA_LIVE_UNTIL = "liveUntil"
+        private const val DELETE_LIVE_TIMEOUT_TOLERANCE_MILLIS = 2000L
 
         private const val TAG = "NtfyNotifService"
 
