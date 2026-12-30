@@ -31,6 +31,11 @@ class NotificationService(val context: Context) {
     private val appBaseUrl = context.getString(R.string.app_base_url)
 
     fun display(subscription: Subscription, notification: Notification) {
+        if (notification.isNotificationExpired()) {
+            Log.d(TAG, "Not displaying notification ${notification.id}, it is already expired")
+            cancel(notification.notificationId) // This may be an update to a notification that is showing
+            return
+        }
         if (notification.isLive() && repository.isLiveNotificationDismissed(notification.notificationId)) {
             Log.d(TAG, "Not displaying live notification ${notification.id}, it was swiped away earlier")
             repository.setLiveNotificationDismissed(notification.notificationId, notification.liveUntil) // Extend
@@ -43,7 +48,7 @@ class NotificationService(val context: Context) {
 
     fun update(subscription: Subscription, notification: Notification) {
         val active = notificationManager.activeNotifications.find { it.id == notification.notificationId } != null
-        if (active) {
+        if (active && !notification.isNotificationExpired()) {
             Log.d(TAG, "Updating notification $notification")
             displayInternal(subscription, notification, update = true)
         }
@@ -117,6 +122,7 @@ class NotificationService(val context: Context) {
         maybeSetMetrics(builder, notification)
         maybeSetCountdownAndStatus(builder, notification)
         maybeSetLive(builder, notification)
+        maybeSetTimeout(builder, notification)
         maybeAddOpenAction(builder, notification)
         maybeAddBrowseAction(builder, notification)
         maybeAddDownloadAction(builder, notification)
@@ -148,6 +154,7 @@ class NotificationService(val context: Context) {
         if (live) {
             intent.putExtra(DELETE_EXTRA_LIVE_NOTIFICATION_ID, notification.notificationId)
             intent.putExtra(DELETE_EXTRA_LIVE_UNTIL, notification.liveUntil)
+            intent.putExtra(DELETE_EXTRA_REMOVE_AT, removeAt(notification))
         }
         val pendingIntent = PendingIntent.getBroadcast(context, Random().nextInt(), intent, PendingIntent.FLAG_IMMUTABLE)
         builder.setDeleteIntent(pendingIntent)
@@ -287,7 +294,6 @@ class NotificationService(val context: Context) {
         builder
             .setOngoing(true)
             .setAutoCancel(false) // Keep it when it is clicked
-            .setTimeoutAfter(notification.liveUntil * 1000 - now)
             .setRequestPromotedOngoing(true)
         val progress = notification.progress
         if (notification.status != "") {
@@ -301,6 +307,20 @@ class NotificationService(val context: Context) {
         } else {
             builder.setShortCriticalText(context.getString(R.string.detail_item_progress_percent, progress.percent()))
         }
+    }
+
+    private fun maybeSetTimeout(builder: NotificationCompat.Builder, notification: Notification) {
+        val removeAt = removeAt(notification)
+        if (removeAt > 0) {
+            // Zero would mean that there is no timeout
+            builder.setTimeoutAfter((removeAt * 1000 - System.currentTimeMillis()).coerceAtLeast(1))
+        }
+    }
+
+    /** Returns when the system removes the notification (Unix timestamp): when it expires or is outdated, or 0 if never */
+    private fun removeAt(notification: Notification): Long {
+        val liveUntil = if (notification.isLive()) notification.liveUntil else 0
+        return listOf(notification.notificationExpiry, liveUntil).filter { it > 0 }.minOrNull() ?: 0
     }
 
     private fun maybeAddOpenAction(builder: NotificationCompat.Builder, notification: Notification) {
@@ -450,7 +470,8 @@ class NotificationService(val context: Context) {
             // called when it times out; it may come back then.
             val notificationId = intent.getIntExtra(DELETE_EXTRA_LIVE_NOTIFICATION_ID, 0)
             val liveUntil = intent.getLongExtra(DELETE_EXTRA_LIVE_UNTIL, 0)
-            if (notificationId != 0 && liveUntil * 1000 > System.currentTimeMillis() + DELETE_LIVE_TIMEOUT_TOLERANCE_MILLIS) {
+            val removeAt = intent.getLongExtra(DELETE_EXTRA_REMOVE_AT, liveUntil)
+            if (notificationId != 0 && removeAt * 1000 > System.currentTimeMillis() + DELETE_LIVE_TIMEOUT_TOLERANCE_MILLIS) {
                 Repository.getInstance(context).setLiveNotificationDismissed(notificationId, liveUntil)
             }
             try {
@@ -651,6 +672,7 @@ class NotificationService(val context: Context) {
 
         private const val DELETE_EXTRA_LIVE_NOTIFICATION_ID = "liveNotificationId"
         private const val DELETE_EXTRA_LIVE_UNTIL = "liveUntil"
+        private const val DELETE_EXTRA_REMOVE_AT = "removeAt"
         private const val DELETE_LIVE_TIMEOUT_TOLERANCE_MILLIS = 2000L
 
         private const val TAG = "NtfyNotifService"

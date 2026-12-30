@@ -80,6 +80,7 @@ class NotificationParser {
             countdown = message.countdown ?: 0,
             status = message.status ?: "",
             metrics = toMetrics(message.metrics),
+            notificationExpiry = message.notificationExpiry ?: 0,
             notificationId = deriveNotificationId(baseUrl, topic, sequenceId),
             deleted = false,
             event = message.event

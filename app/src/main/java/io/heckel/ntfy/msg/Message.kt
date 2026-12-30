@@ -27,6 +27,7 @@ data class Message(
     val countdown: Long?,
     val status: String?,
     val metrics: List<MessageMetric?>?,
+    @SerializedName("notification_expiry") val notificationExpiry: Long?,
 )
 
 @Keep

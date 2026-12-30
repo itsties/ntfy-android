@@ -139,6 +139,36 @@ class LiveTest {
         assertEquals(2, (NotificationCompat.Style.extractStyleFromNotification(shown) as NotificationCompat.MetricStyle).metrics.size)
     }
 
+    @Test
+    fun notificationIsRemovedWhenItExpires() {
+        val regular = live().copy(liveUntil = 0, notificationExpiry = now + 60)
+        assertTrue(display(regular)!!.timeoutAfter in 50_000..60_000)
+        assertTrue(display(live().copy(notificationExpiry = now + 60))!!.timeoutAfter in 50_000..60_000) // Earlier than live
+        assertTrue(display(live().copy(notificationExpiry = now + 3600))!!.timeoutAfter in 590_000..600_000) // Later than live
+    }
+
+    @Test
+    fun expiredNotificationIsNotShown() {
+        assertNotNull(display(live()))
+        assertNull(display(live().copy(notificationExpiry = now - 1))) // Also removes the one that is showing
+    }
+
+    @Test
+    fun liveNotificationThatExpiredIsNotDismissed() {
+        val soon = System.currentTimeMillis() / 1000 + 1
+        val deleteIntent = display(live().copy(notificationExpiry = soon))!!.deleteIntent
+        manager().cancel(ID)
+        NotificationService.DeleteBroadcastReceiver().onReceive(context, shadowOf(deleteIntent).savedIntent) // On timeout
+        assertNotNull(display(live()))
+    }
+
+    @Test
+    fun parseNotificationExpiry() {
+        val parser = NotificationParser()
+        assertEquals(20L, parser.parse("""{"id":"a","time":1,"event":"message","topic":"t","expires":10,"notification_expiry":20}""")!!.notificationExpiry)
+        assertEquals(0L, parser.parse("""{"id":"a","time":1,"event":"message","topic":"t","expires":10}""")!!.notificationExpiry)
+    }
+
     private fun live(): Notification {
         return newNotification(id = "a", subscriptionId = 1).copy(notificationId = ID, liveUntil = now + 600)
     }

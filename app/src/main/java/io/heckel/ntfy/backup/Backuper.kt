@@ -205,6 +205,7 @@ class Backuper(val context: Context) {
                     countdown = 0,
                     status = n.status ?: "",
                     metrics = n.metrics?.map { io.heckel.ntfy.db.Metric(it.label, it.value, it.unit) },
+                    notificationExpiry = 0, // Not in the backup, a restored notification is not shown as a popup
                     deleted = n.deleted
                 ))
             } catch (e: Exception) {
