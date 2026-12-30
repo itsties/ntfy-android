@@ -166,6 +166,7 @@ data class Notification(
     @ColumnInfo(name = "countdown") val countdown: Long, // Unix timestamp to count down to, 0 if not set
     @ColumnInfo(name = "status") val status: String, // Very short text for the status bar chip, "" if not set
     @ColumnInfo(name = "metrics") val metrics: List<Metric>?, // Labelled values, e.g. temperatures
+    @ColumnInfo(name = "notificationExpiry") val notificationExpiry: Long, // Unix timestamp at which the popup is removed (the message is kept), 0 if never
     @ColumnInfo(name = "deleted") val deleted: Boolean,
     @Ignore val event: String = ApiService.EVENT_MESSAGE, // In-memory event type (message, message_delete, message_clear)
 ) {
@@ -190,11 +191,18 @@ data class Notification(
         countdown: Long,
         status: String,
         metrics: List<Metric>?,
+        notificationExpiry: Long,
         deleted: Boolean
     ) : this(
         id, subscriptionId, timestamp, sequenceId, title, message, contentType, encoding,
-        notificationId, priority, tags, click, icon, actions, attachment, progress, liveUntil, countdown, status, metrics, deleted, event = ApiService.EVENT_MESSAGE
+        notificationId, priority, tags, click, icon, actions, attachment, progress, liveUntil, countdown, status, metrics, notificationExpiry, deleted, event = ApiService.EVENT_MESSAGE
     )
+}
+
+
+/** Returns true if the popup should not be shown anymore. The message itself is still shown in the app. */
+fun Notification.isNotificationExpired(nowMillis: Long = System.currentTimeMillis()): Boolean {
+    return notificationExpiry > 0 && notificationExpiry * 1000 <= nowMillis
 }
 
 /** Returns true if this should be pinned as a live notification; it no longer is if it is outdated, or the task is complete */
@@ -377,7 +385,7 @@ data class LogEntry(
 }
 
 @androidx.room.Database(
-    version = 21,
+    version = 22,
     entities = [
         Subscription::class,
         Notification::class,
@@ -426,6 +434,7 @@ abstract class Database : RoomDatabase() {
                     .addMigrations(MIGRATION_18_19)
                     .addMigrations(MIGRATION_19_20)
                     .addMigrations(MIGRATION_20_21)
+                    .addMigrations(MIGRATION_21_22)
                     .fallbackToDestructiveMigration(true)
                     .build()
                 this.instance = instance
@@ -586,6 +595,12 @@ abstract class Database : RoomDatabase() {
         private val MIGRATION_20_21 = object : Migration(20, 21) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE Notification ADD COLUMN metrics TEXT")
+            }
+        }
+
+        private val MIGRATION_21_22 = object : Migration(21, 22) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE Notification ADD COLUMN notificationExpiry INTEGER NOT NULL DEFAULT 0")
             }
         }
     }
