@@ -107,6 +107,7 @@ class DetailAdapter(private val activity: Activity, private val lifecycleScope: 
         private val tagsView: TextView = itemView.findViewById(R.id.detail_item_tags_text)
         private val progressView: View = itemView.findViewById(R.id.detail_item_progress)
         private val progressBarView: ProgressBar = itemView.findViewById(R.id.detail_item_progress_bar)
+        private val progressStepsView: StepsView = itemView.findViewById(R.id.detail_item_progress_steps)
         private val progressTextView: TextView = itemView.findViewById(R.id.detail_item_progress_text)
         private val menuButton: ImageButton = itemView.findViewById(R.id.detail_item_menu_button)
         private val attachmentImageView: ImageView = itemView.findViewById(R.id.detail_item_attachment_image)
@@ -213,11 +214,14 @@ class DetailAdapter(private val activity: Activity, private val lifecycleScope: 
                 return
             }
             progressView.visibility = View.VISIBLE
+            progressStepsView.visibility = if (progress.isSteps()) View.VISIBLE else View.GONE
+            progressBarView.visibility = if (progress.isSteps()) View.GONE else View.VISIBLE
             progressBarView.isIndeterminate = progress.indeterminate
             if (progress.indeterminate) {
                 progressTextView.visibility = View.GONE
                 return
             }
+            progressStepsView.setSteps(progress.value, progress.max)
             progressBarView.max = progress.max
             progressBarView.progress = progress.value
             progressTextView.visibility = View.VISIBLE
