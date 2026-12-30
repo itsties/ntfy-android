@@ -16,6 +16,7 @@ import androidx.lifecycle.map
 import io.heckel.ntfy.msg.ApiService
 import io.heckel.ntfy.util.Log
 import io.heckel.ntfy.util.normalizeBaseUrl
+import io.heckel.ntfy.util.safeLet
 import io.heckel.ntfy.util.validUrl
 import kotlinx.coroutines.flow.Flow
 import java.util.concurrent.ConcurrentHashMap
@@ -291,6 +292,44 @@ class Repository(private val sharedPrefs: SharedPreferences, private val databas
     fun setDeleteWorkerVersion(version: Int) {
         sharedPrefs.edit {
             putInt(SHARED_PREFS_DELETE_WORKER_VERSION, version)
+        }
+    }
+
+    /**
+     * Returns true if the user swiped away the live notification with the given Android notification ID, and it
+     * has not ended or timed out since
+     */
+    fun isLiveNotificationDismissed(notificationId: Int): Boolean {
+        return dismissedLiveNotifications().containsKey(notificationId)
+    }
+
+    @Synchronized
+    fun setLiveNotificationDismissed(notificationId: Int, liveUntil: Long) {
+        saveDismissedLiveNotifications(dismissedLiveNotifications() + (notificationId to liveUntil))
+    }
+
+    @Synchronized
+    fun clearLiveNotificationDismissed(notificationId: Int) {
+        val dismissed = dismissedLiveNotifications()
+        if (dismissed.containsKey(notificationId)) {
+            saveDismissedLiveNotifications(dismissed - notificationId)
+        }
+    }
+
+    private fun dismissedLiveNotifications(): Map<Int, Long> {
+        val now = System.currentTimeMillis() / 1000
+        return sharedPrefs.getStringSet(SHARED_PREFS_DISMISSED_LIVE_NOTIFICATIONS, emptySet()).orEmpty()
+            .mapNotNull { entry ->
+                val (id, until) = entry.split(":").takeIf { it.size == 2 } ?: return@mapNotNull null
+                safeLet(id.toIntOrNull(), until.toLongOrNull()) { i, u -> i to u }
+            }
+            .filter { (_, until) -> until > now }
+            .toMap()
+    }
+
+    private fun saveDismissedLiveNotifications(dismissed: Map<Int, Long>) {
+        sharedPrefs.edit {
+            putStringSet(SHARED_PREFS_DISMISSED_LIVE_NOTIFICATIONS, dismissed.map { (id, until) -> "$id:$until" }.toSet())
         }
     }
 
@@ -685,6 +724,7 @@ class Repository(private val sharedPrefs: SharedPreferences, private val databas
         const val SHARED_PREFS_ID = "MainPreferences"
         const val SHARED_PREFS_POLL_WORKER_VERSION = "PollWorkerVersion"
         const val SHARED_PREFS_DELETE_WORKER_VERSION = "DeleteWorkerVersion"
+        const val SHARED_PREFS_DISMISSED_LIVE_NOTIFICATIONS = "DismissedLiveNotifications"
         const val SHARED_PREFS_AUTO_RESTART_WORKER_VERSION = "AutoRestartWorkerVersion"
         const val SHARED_PREFS_MUTED_UNTIL_TIMESTAMP = "MutedUntil"
         const val SHARED_PREFS_MIN_PRIORITY = "MinPriority"

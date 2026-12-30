@@ -203,6 +203,9 @@ class Backuper(val context: Context) {
                     actions = actions,
                     attachment = attachment,
                     progress = n.progress?.let { io.heckel.ntfy.db.Progress.of(it.value, it.max, it.indeterminate) },
+                    liveUntil = 0, // Not in the backup, a restored notification is not live
+                    countdown = 0,
+                    status = n.status ?: "",
                     deleted = n.deleted
                 ))
             } catch (e: Exception) {
@@ -362,6 +365,7 @@ class Backuper(val context: Context) {
                 actions = actions,
                 attachment = attachment,
                 progress = n.progress?.let { Progress(it.value, it.max, it.indeterminate) },
+                status = n.status,
                 deleted = n.deleted
             )
         }
@@ -462,6 +466,7 @@ data class Notification(
     val actions: List<Action>?,
     val attachment: Attachment?,
     val progress: Progress? = null, // Not in older backups
+    val status: String? = null, // Not in older backups
     val deleted: Boolean
 )
 

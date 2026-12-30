@@ -8,6 +8,7 @@ import com.google.gson.JsonParser
 import io.heckel.ntfy.db.RepositoryTest.Companion.newNotification
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -19,6 +20,13 @@ import java.io.File
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class MigrationTest {
+    @After
+    fun closeDatabase() { // The database is a singleton, which would otherwise be shared between tests
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        Database.getInstance(context).close()
+        Database::class.java.getDeclaredField("instance").apply { isAccessible = true }.set(null, null)
+    }
+
     @Test
     fun migrateFrom18AddsProgress() = runBlocking(Dispatchers.IO) { // Room refuses to run on the main thread
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -36,6 +44,27 @@ class MigrationTest {
 
         dao.add(newNotification(id = "new", subscriptionId = 1, progress = Progress(2, 4, false)))
         assertEquals(Progress(2, 4, false), dao.get("new")?.progress)
+    }
+
+    @Test
+    fun migrateFrom19AddsLive() = runBlocking(Dispatchers.IO) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        createDatabaseFromSchema(context, version = 19).use { db ->
+            db.execSQL("""
+                INSERT INTO Notification (id, subscriptionId, timestamp, sequenceId, title, message, contentType, encoding, notificationId, priority, tags, click, progress_value, progress_max, progress_indeterminate, deleted)
+                VALUES ('old', 1, 1000, 'old', '', 'old message', '', '', 0, 3, '', '', 2, 4, 0, 0)
+            """)
+        }
+        val dao = Database.getInstance(context).notificationDao()
+        val old = dao.get("old")!!
+        assertEquals(Progress(2, 4, false), old.progress)
+        assertEquals(0L, old.liveUntil)
+        assertEquals("", old.status)
+
+        dao.add(newNotification(id = "new", subscriptionId = 1).copy(liveUntil = 2000, countdown = 3000, status = "Armed"))
+        assertEquals(2000L, dao.get("new")?.liveUntil)
+        assertEquals(3000L, dao.get("new")?.countdown)
+        assertEquals("Armed", dao.get("new")?.status)
     }
 
     /** Creates the app database as it was in the given version, from the schema exported by Room */

@@ -73,6 +73,9 @@ class NotificationParser {
             actions = actions,
             attachment = attachment,
             progress = toProgress(message.progress),
+            liveUntil = message.liveUntil ?: 0,
+            countdown = message.countdown ?: 0,
+            status = message.status ?: "",
             notificationId = deriveNotificationId(baseUrl, topic, sequenceId),
             deleted = false,
             event = message.event

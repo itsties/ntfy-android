@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.os.Build
 import android.os.Environment
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.text.util.Linkify
 import android.view.LayoutInflater
@@ -109,6 +110,8 @@ class DetailAdapter(private val activity: Activity, private val lifecycleScope: 
         private val progressBarView: ProgressBar = itemView.findViewById(R.id.detail_item_progress_bar)
         private val progressStepsView: StepsView = itemView.findViewById(R.id.detail_item_progress_steps)
         private val progressTextView: TextView = itemView.findViewById(R.id.detail_item_progress_text)
+        private val statusTextView: TextView = itemView.findViewById(R.id.detail_item_status_text)
+        private val countdownView: Chronometer = itemView.findViewById(R.id.detail_item_countdown)
         private val menuButton: ImageButton = itemView.findViewById(R.id.detail_item_menu_button)
         private val attachmentImageView: ImageView = itemView.findViewById(R.id.detail_item_attachment_image)
         private val attachmentBoxView: View = itemView.findViewById(R.id.detail_item_attachment_file_box)
@@ -208,12 +211,25 @@ class DetailAdapter(private val activity: Activity, private val lifecycleScope: 
         }
 
         private fun maybeRenderProgress(context: Context, notification: Notification) {
-            val progress = notification.progress
-            if (progress == null || !progress.isOngoing()) {
-                progressView.visibility = View.GONE
+            val progress = notification.progress?.takeIf { it.isOngoing() }
+            val countingDown = notification.isCountingDown()
+            progressView.visibility = if (progress != null || countingDown || notification.status != "") View.VISIBLE else View.GONE
+            statusTextView.visibility = if (notification.status != "") View.VISIBLE else View.GONE
+            statusTextView.text = notification.status
+            countdownView.visibility = if (countingDown) View.VISIBLE else View.GONE
+            if (countingDown) {
+                countdownView.base = SystemClock.elapsedRealtime() + notification.countdown * 1000 - System.currentTimeMillis()
+                countdownView.setOnChronometerTickListener { if (!notification.isCountingDown()) it.visibility = View.GONE }
+                countdownView.start()
+            } else {
+                countdownView.stop()
+            }
+            if (progress == null) {
+                progressBarView.visibility = View.GONE
+                progressStepsView.visibility = View.GONE
+                progressTextView.visibility = View.GONE
                 return
             }
-            progressView.visibility = View.VISIBLE
             progressStepsView.visibility = if (progress.isSteps()) View.VISIBLE else View.GONE
             progressBarView.visibility = if (progress.isSteps()) View.GONE else View.VISIBLE
             progressBarView.isIndeterminate = progress.indeterminate

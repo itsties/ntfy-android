@@ -229,6 +229,9 @@ class FirebaseService : FirebaseMessagingService() {
                 actions = parser.parseActions(actions),
                 attachment = attachment,
                 progress = parser.parseProgress(progress),
+                liveUntil = data["live_until"]?.toLongOrNull() ?: 0,
+                countdown = data["countdown"]?.toLongOrNull() ?: 0,
+                status = data["status"] ?: "",
                 notificationId = deriveNotificationId(baseUrl, topic, actualSequenceId),
                 deleted = false,
                 event = ApiService.EVENT_MESSAGE
