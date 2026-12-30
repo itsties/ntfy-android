@@ -164,6 +164,7 @@ class RepositoryTest {
                 liveUntil = 0,
                 countdown = 0,
                 status = "",
+                metrics = null,
                 deleted = false,
                 event = event
             )

@@ -6,6 +6,7 @@ import android.content.Context
 import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.test.core.app.ApplicationProvider
+import io.heckel.ntfy.db.Metric
 import io.heckel.ntfy.db.Notification
 import io.heckel.ntfy.db.Progress
 import io.heckel.ntfy.db.Repository
@@ -110,6 +111,34 @@ class LiveTest {
         assertNotNull(display(live()))
     }
 
+    @Test
+    fun parseMetrics() {
+        val metrics = """[{"label":"Nozzle","value":"215","unit":"°C"},{"label":"Speed","value":"1200"}]"""
+        val expected = listOf(Metric("Nozzle", "215", "°C"), Metric("Speed", "1200", null))
+        val parser = NotificationParser()
+        assertEquals(expected, parser.parse("""{"id":"a","time":1,"event":"message","topic":"t","metrics":$metrics}""")!!.metrics)
+        assertEquals(expected, parser.parseMetrics(metrics))
+        assertNull(parser.parse("""{"id":"a","time":1,"event":"message","topic":"t"}""")!!.metrics)
+        assertNull(parser.parseMetrics(null))
+        assertNull(parser.parseMetrics("""[null,{"label":"no value"}]"""))
+    }
+
+    @Test
+    fun metricsAreNotShownBeforeAndroid17() {
+        val shown = display(live().copy(metrics = METRICS, progress = Progress(2, 4, false)))!!
+        assertEquals("android.app.Notification\$ProgressStyle", shown.extras.getString(NotificationCompat.EXTRA_TEMPLATE))
+        assertEquals("215\u00a0°C", NotificationCompat.getShortCriticalText(shown))
+        assertEquals("Hot", chip(live().copy(metrics = METRICS, status = "Hot")))
+    }
+
+    @Test
+    @Config(sdk = [37])
+    fun metricsReplaceProgressOnAndroid17() {
+        val shown = display(live().copy(metrics = METRICS, progress = Progress(2, 4, false)))!!
+        assertEquals("android.app.Notification\$MetricStyle", shown.extras.getString(NotificationCompat.EXTRA_TEMPLATE))
+        assertEquals(2, (NotificationCompat.Style.extractStyleFromNotification(shown) as NotificationCompat.MetricStyle).metrics.size)
+    }
+
     private fun live(): Notification {
         return newNotification(id = "a", subscriptionId = 1).copy(notificationId = ID, liveUntil = now + 600)
     }
@@ -127,5 +156,6 @@ class LiveTest {
 
     companion object {
         private const val ID = 123
+        private val METRICS = listOf(Metric("Nozzle", "215", "°C"), Metric("Speed", "1200", null))
     }
 }

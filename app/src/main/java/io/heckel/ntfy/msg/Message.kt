@@ -26,6 +26,7 @@ data class Message(
     @SerializedName("live_until") val liveUntil: Long?,
     val countdown: Long?,
     val status: String?,
+    val metrics: List<MessageMetric?>?,
 )
 
 @Keep
@@ -42,6 +43,13 @@ data class MessageProgress(
     val value: Int?,
     val max: Int?,
     val indeterminate: Boolean?,
+)
+
+@Keep
+data class MessageMetric(
+    val label: String?,
+    val value: String?,
+    val unit: String?,
 )
 
 @Keep

@@ -5,10 +5,13 @@ import com.google.gson.reflect.TypeToken
 import io.heckel.ntfy.db.Action
 import io.heckel.ntfy.db.Attachment
 import io.heckel.ntfy.db.Icon
+import io.heckel.ntfy.db.METRICS_MAX
+import io.heckel.ntfy.db.Metric
 import io.heckel.ntfy.db.Notification
 import io.heckel.ntfy.db.Progress
 import io.heckel.ntfy.util.deriveNotificationId
 import io.heckel.ntfy.util.joinTags
+import io.heckel.ntfy.util.safeLet
 import io.heckel.ntfy.util.toPriority
 import java.lang.reflect.Type
 
@@ -76,6 +79,7 @@ class NotificationParser {
             liveUntil = message.liveUntil ?: 0,
             countdown = message.countdown ?: 0,
             status = message.status ?: "",
+            metrics = toMetrics(message.metrics),
             notificationId = deriveNotificationId(baseUrl, topic, sequenceId),
             deleted = false,
             event = message.event
@@ -114,6 +118,21 @@ class NotificationParser {
      */
     fun parseProgress(s: String?): Progress? {
         return toProgress(gson.fromJson(s, MessageProgress::class.java))
+    }
+
+    /**
+     * Parse the metrics JSON array, as passed in Firebase messages
+     */
+    fun parseMetrics(s: String?): List<Metric>? {
+        val listType: Type = object : TypeToken<List<MessageMetric?>?>() {}.type
+        return toMetrics(gson.fromJson(s, listType))
+    }
+
+    private fun toMetrics(metrics: List<MessageMetric?>?): List<Metric>? {
+        return metrics
+            ?.mapNotNull { m -> safeLet(m?.label, m?.value) { label, value -> Metric(label, value, m?.unit) } }
+            ?.take(METRICS_MAX)
+            ?.ifEmpty { null }
     }
 
     private fun toProgress(progress: MessageProgress?): Progress? {

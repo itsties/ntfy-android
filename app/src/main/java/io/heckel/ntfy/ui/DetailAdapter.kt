@@ -106,6 +106,7 @@ class DetailAdapter(private val activity: Activity, private val lifecycleScope: 
         private val iconView: ImageView = itemView.findViewById(R.id.detail_item_icon)
         private val newDotImageView: View = itemView.findViewById(R.id.detail_item_new_dot)
         private val tagsView: TextView = itemView.findViewById(R.id.detail_item_tags_text)
+        private val metricsView: LinearLayout = itemView.findViewById(R.id.detail_item_metrics)
         private val progressView: View = itemView.findViewById(R.id.detail_item_progress)
         private val progressBarView: ProgressBar = itemView.findViewById(R.id.detail_item_progress_bar)
         private val progressStepsView: StepsView = itemView.findViewById(R.id.detail_item_progress_steps)
@@ -171,6 +172,7 @@ class DetailAdapter(private val activity: Activity, private val lifecycleScope: 
             val attachmentFileStat = maybeFileStat(context, attachment?.contentUri)
             val iconFileStat = maybeFileStat(context, notification.icon?.contentUri)
             renderPriority(context, notification)
+            maybeRenderMetrics(context, notification)
             maybeRenderProgress(context, notification)
             resetCardButtons()
             maybeRenderMenu(context, notification, attachmentFileStat)
@@ -207,6 +209,17 @@ class DetailAdapter(private val activity: Activity, private val lifecycleScope: 
                     priorityImageView.visibility = View.VISIBLE
                     priorityImageView.setImageDrawable(ContextCompat.getDrawable(context, R.drawable.ic_priority_5_24dp))
                 }
+            }
+        }
+
+        private fun maybeRenderMetrics(context: Context, notification: Notification) {
+            metricsView.removeAllViews()
+            metricsView.visibility = if (notification.metrics.isNullOrEmpty()) View.GONE else View.VISIBLE
+            notification.metrics?.forEach { metric ->
+                val view = LayoutInflater.from(context).inflate(R.layout.view_detail_metric, metricsView, false)
+                view.findViewById<TextView>(R.id.detail_metric_label).text = metric.label
+                view.findViewById<TextView>(R.id.detail_metric_value).text = metric.valueWithUnit()
+                metricsView.addView(view)
             }
         }
 

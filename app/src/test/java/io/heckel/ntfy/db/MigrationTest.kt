@@ -67,6 +67,24 @@ class MigrationTest {
         assertEquals("Armed", dao.get("new")?.status)
     }
 
+    @Test
+    fun migrateFrom20AddsMetrics() = runBlocking(Dispatchers.IO) {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        createDatabaseFromSchema(context, version = 20).use { db ->
+            db.execSQL("""
+                INSERT INTO Notification (id, subscriptionId, timestamp, sequenceId, title, message, contentType, encoding, notificationId, priority, tags, click, liveUntil, countdown, status, deleted)
+                VALUES ('old', 1, 1000, 'old', '', 'old message', '', '', 0, 3, '', '', 2000, 0, 'Armed', 0)
+            """)
+        }
+        val dao = Database.getInstance(context).notificationDao()
+        assertEquals("Armed", dao.get("old")?.status)
+        assertNull(dao.get("old")?.metrics)
+
+        val metrics = listOf(Metric("Nozzle", "215", "°C"), Metric("Speed", "1200", null))
+        dao.add(newNotification(id = "new", subscriptionId = 1).copy(metrics = metrics))
+        assertEquals(metrics, dao.get("new")?.metrics)
+    }
+
     /** Creates the app database as it was in the given version, from the schema exported by Room */
     private fun createDatabaseFromSchema(context: Context, version: Int): SQLiteDatabase {
         val schema = JsonParser.parseString(File("schemas/io.heckel.ntfy.db.Database/$version.json").readText())
