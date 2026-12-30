@@ -161,6 +161,9 @@ class RepositoryTest {
                 actions = null,
                 attachment = null,
                 progress = progress,
+                liveUntil = 0,
+                countdown = 0,
+                status = "",
                 deleted = false,
                 event = event
             )

@@ -23,6 +23,9 @@ data class Message(
     val encoding: String?,
     val attachment: MessageAttachment?,
     val progress: MessageProgress?,
+    @SerializedName("live_until") val liveUntil: Long?,
+    val countdown: Long?,
+    val status: String?,
 )
 
 @Keep
