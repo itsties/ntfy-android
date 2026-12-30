@@ -18,6 +18,10 @@ on:
         description: Build and publish a release even if upstream's version has not changed
         type: boolean
         default: false
+      test_notify:
+        description: Only send a test notification to the ntfy topic (no sync, build or release)
+        type: boolean
+        default: false
 permissions:
   contents: write
 concurrency:
@@ -32,6 +36,7 @@ env:
   APP_NAME: ntfy (ties)
 jobs:
   sync:
+    if: ${{ !inputs.test_notify }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -131,8 +136,12 @@ jobs:
           NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
           URL: ${{ github.server_url }}/${{ github.repository }}/releases/tag/v${{ steps.release.outputs.name }}
         run: |
-          curl -sf -H "Authorization: Bearer $NTFY_TOKEN" -H "Title: ntfy Android ${{ steps.release.outputs.name }}" \
-            -H "Tags: package" -H "Click: $URL" -d "New signed APK of your fork. Tap to download." "$NTFY_URL" >/dev/null
+          notify() { # title, tags, click, body; prints only the HTTP status (public logs)
+            code=$(curl -s -o /dev/null -w '%{http_code}' --retry 5 --retry-delay 15 --retry-all-errors \
+              -H "Authorization: Bearer $NTFY_TOKEN" -H "Title: $1" -H "Tags: $2" -H "Click: $3" -d "$4" "$NTFY_URL")
+            echo "ntfy: HTTP $code"; [ "$code" = 200 ]
+          }
+          notify "ntfy Android ${{ steps.release.outputs.name }}" package "$URL" "New signed APK of your fork. Tap to download."
       - name: Notify failure
         if: failure()
         env:
@@ -140,5 +149,25 @@ jobs:
           NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          curl -sf -H "Authorization: Bearer $NTFY_TOKEN" -H "Title: ntfy Android fork: sync or release failed" \
-            -H "Tags: warning" -H "Click: $RUN" -d "$RUN" "$NTFY_URL" >/dev/null
+          notify() { # title, tags, click, body; prints only the HTTP status (public logs)
+            code=$(curl -s -o /dev/null -w '%{http_code}' --retry 5 --retry-delay 15 --retry-all-errors \
+              -H "Authorization: Bearer $NTFY_TOKEN" -H "Title: $1" -H "Tags: $2" -H "Click: $3" -d "$4" "$NTFY_URL")
+            echo "ntfy: HTTP $code"; [ "$code" = 200 ]
+          }
+          notify "ntfy Android fork: sync or release failed" warning "$RUN" "$RUN"
+  test-notify:
+    if: inputs.test_notify
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Send a test notification
+        env:
+          NTFY_URL: ${{ secrets.NTFY_URL }}
+          NTFY_TOKEN: ${{ secrets.NTFY_TOKEN }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          notify() { # title, tags, click, body; prints only the HTTP status (public logs)
+            code=$(curl -s -o /dev/null -w '%{http_code}' --retry 5 --retry-delay 15 --retry-all-errors \
+              -H "Authorization: Bearer $NTFY_TOKEN" -H "Title: $1" -H "Tags: $2" -H "Click: $3" -d "$4" "$NTFY_URL")
+            echo "ntfy: HTTP $code"; [ "$code" = 200 ]
+          }
+          notify "ntfy Android fork: test notification" white_check_mark "$RUN" "Sent from a GitHub Actions run: $RUN"
